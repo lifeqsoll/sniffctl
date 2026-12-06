@@ -1,0 +1,50 @@
+# Rust
+**/target/
+**/*.rs.bk
+
+# Go
+/client/bin/
+*.test
+*.prof
+coverage.out
+
+# Build artifacts
+/bin/
+/build/
+/dist/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Runtime
+*.sock
+*.pid
+*.log
+
+# Network captures
+*.pcap
+*.pcapng
+
+# Generated events
+*.ndjson
+
+# Allow synthetic test fixtures
+!daemon/fixtures/test.pcap
+!daemon/fixtures/events.ndjson
+!protocol/examples/*.ndjson
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.bak
