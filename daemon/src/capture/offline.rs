@@ -1,14 +1,17 @@
+use crate::error::DaemonError;
 use crate::model::packet::PacketEvent;
 use chrono::{DateTime, SecondsFormat};
-use pcap::{Capture, Error};
+use pcap::{Capture, Error as PcapError};
 
-pub fn read_pcap(path: &str) -> Result<(), Error> {
+pub fn read_pcap(path: &str) -> Result<(), DaemonError> {
     let mut capture = Capture::from_file(path)?;
     let mut packet_count: u64 = 0;
     let mut total_wire_bytes: u64 = 0;
     let mut total_captured_bytes: u64 = 0;
-    let link_type = capture.get_datalink();
-    //println!("Link type: {:?}", link_type);
+
+    let raw_link_type = capture.get_datalink().0;
+    let link_type =
+        u32::try_from(raw_link_type).map_err(|_| DaemonError::InvalidLinkType(raw_link_type))?;
 
     let session_id = String::from("test-session-001");
 
@@ -22,13 +25,20 @@ pub fn read_pcap(path: &str) -> Result<(), Error> {
 
                 let nsecs = u32::try_from(header.ts.tv_usec)
                     .ok()
+                    .filter(|&us| us < 1_000_000)
                     .and_then(|us| us.checked_mul(1000))
                     .ok_or_else(|| {
-                        Error::PcapError(format!("Invalid tv_usec on packet #{}", packet_count))
+                        DaemonError::InvalidTimestamp(format!(
+                            "Invalid tv_usec ({}) on packet #{}",
+                            header.ts.tv_usec, packet_count
+                        ))
                     })?;
 
                 let dt = DateTime::from_timestamp(header.ts.tv_sec, nsecs).ok_or_else(|| {
-                    Error::PcapError(format!("Invalid timestamp on packet #{}", packet_count))
+                    DaemonError::InvalidTimestamp(format!(
+                        "Invalid timestamp on packet #{}",
+                        packet_count
+                    ))
                 })?;
 
                 let timestamp = dt.to_rfc3339_opts(SecondsFormat::Micros, true);
@@ -41,7 +51,7 @@ pub fn read_pcap(path: &str) -> Result<(), Error> {
                     timestamp,
                     wire_len: header.len,
                     captured_len: header.caplen,
-                    link_type: link_type.0 as u32,
+                    link_type,
                     source: String::from("pcap"),
                     parse_status: String::from("unparsed"),
 
@@ -56,19 +66,14 @@ pub fn read_pcap(path: &str) -> Result<(), Error> {
                     tcp_flags: None,
                 };
 
-                let json = serde_json::to_string(&event).map_err(|e| {
-                    Error::PcapError(format!(
-                        "JSON serialization failed on packet #{}: {}",
-                        packet_count, e
-                    ))
-                })?;
+                let json = serde_json::to_string(&event)?;
                 println!("{}", json);
             }
-            Err(Error::NoMorePackets) => {
+            Err(PcapError::NoMorePackets) => {
                 break;
             }
             Err(e) => {
-                return Err(e);
+                return Err(e.into());
             }
         }
     }
